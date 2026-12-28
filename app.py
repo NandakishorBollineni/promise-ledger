@@ -98,9 +98,52 @@ class H(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path.startswith("/video"):
+            return self._serve_video()
         if self.path.startswith("/api/health"):
             return self._send(200, json.dumps({"ok": True, "datapack": ledger.DATAPACK}))
         return self._send(200, PAGE, "text/html; charset=utf-8")
+
+    def _serve_video(self):
+        """Stream the demo video so a browser plays it instead of downloading it."""
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "promise-ledger-demo.mp4")
+        if not os.path.exists(path):
+            return self._send(404, json.dumps({"error": "no video"}))
+        size = os.path.getsize(path)
+        start, end = 0, size - 1
+        rng = self.headers.get("Range") or ""
+        partial = False
+        if rng.startswith("bytes="):
+            bits = rng[6:].split("-")
+            try:
+                if bits[0]:
+                    start = int(bits[0]); end = int(bits[1]) if len(bits) > 1 and bits[1] else end
+                elif bits[1]:
+                    start = max(0, size - int(bits[1]))
+                partial = True
+            except ValueError:
+                partial = False
+        start = max(0, min(start, size - 1)); end = max(start, min(end, size - 1))
+        length = end - start + 1
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(length))
+        if partial:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+        self.end_headers()
+        with open(path, "rb") as f:
+            f.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except Exception:
+                    return
+                remaining -= len(chunk)
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
