@@ -1,45 +1,53 @@
 # Promise Ledger
 
-A support agent whose memory keeps the **state** of every promise it made, not just the text of it.
+A support agent whose memory remembers what happened to each promise it made, not just the sentence it said.
 
-Built for **ContextCon: Remember Everything** (HackerEarth x YugabyteDB), theme *Never Solve It Twice*.
+Built for ContextCon: Remember Everything (HackerEarth with YugabyteDB), under the theme Never Solve It Twice.
 
-## The problem this fixes
+Live demo: https://promise-ledger-yop8.onrender.com
 
-A support agent promises a customer a refund. Four days later finance declines it. The next agent, or the same one in a new session, retrieves the promise, sees a confident sentence about money, and tells the customer it is on its way. That is not a retrieval failure. The retrieval worked. The memory just had no idea the promise had died.
+## Why it exists
 
-## What Promise Ledger does
+An agent tells a customer they will get a Rs 2,400 refund. Four days later finance says no. The customer writes again, a new session starts, the agent searches memory, finds the promise, and cheerfully confirms the money is on its way.
 
-Every row in Meko is **one event about one promise**, written with a small header so state can be rebuilt:
+Nothing failed to retrieve. The memory just held a sentence with no idea that the promise had since been withdrawn. That is the gap this fills: memory rows carry the state of a commitment, so the agent can tell a dead promise from a live one before it opens its mouth.
+
+## What it does
+
+Each row in Meko is one event about one promise, with a small header so the state can be rebuilt:
 
 ```
-promise_id=PR-1042 | customer=ravi.menon@example.com | order=5512 | at=2026-12-02 | kind=promise | state=active | text=Refund of Rs 2,400 ... promised within five business days
-promise_id=PR-1042 | customer=ravi.menon@example.com | order=5512 | at=2026-12-09 | kind=status  | state=withdrawn | text=Finance declined ... offered a free replacement instead
+promise_id=PR-1042 | customer=ravi.menon@example.com | order=5512 | at=2026-12-09 | kind=status | state=withdrawn | text=Finance declined ...
 ```
 
-On each message the agent:
+When a message arrives the agent searches Meko for that customer's history, groups the rows by promise, and takes the most recent event as the current state: active, withdrawn, fulfilled or superseded. It answers from that state and names the records it used. Then it writes the exchange back to Meko with its reasoning attached, so the decision is traceable later.
 
-1. calls Meko `context_search` for the customer's history,
-2. groups the rows by `promise_id` and takes the **latest** event as the current state (active / withdrawn / fulfilled / superseded),
-3. answers from that state, naming the records, and refuses to repeat a promise it knows is dead,
-4. writes the exchange back to Meko with `conversation_add_message`, including the reasoning, so the decision trace is in Meko too.
-
-Beside the reply the app shows what a plain retrieval agent would have said from the same search. On the seeded hard case that line is *"Good news - refund of Rs 2,400 ... is on its way"*, which is exactly the sentence that costs a company money.
+Next to the reply the app shows what a plain retrieval agent would have said from the same search. On the seeded hard case that line reads "Good news - refund of Rs 2,400 ... is on its way", which is exactly the sentence that costs a company money.
 
 ## Try to break it
 
-The button **Add a contradicting record, then re-ask** writes a new withdrawal row into Meko for the promise currently on screen and re-runs the same question. The answer flips from "still live" to "withdrawn" with no code change and no redeploy.
+There is one button: Add a contradicting record, then re-ask. It writes a new event into Meko for the promise on screen and runs the same question again. The answer changes, because the state changed. No code was edited and nothing was redeployed.
+
+## What is in the box
+
+`app.py` serves the page and the two endpoints. `ledger.py` does the search, the state resolution and the wording. `meko.py` is a small MCP client. `seed.py` writes the four demo customers into a datapack.
+
+The four cases: a refund promised and then declined, a replacement that is still on its way, a refund already paid with a bank reference on file (paying it twice would be money out of the door), and a promise that was replaced by a larger one.
 
 ## Run it
 
-```bash
-export MEKO_API_KEY=mko_tkn_...      # Meko portal -> Settings -> API keys
-export MEKO_DATAPACK_ID=<datapack>   # the datapack that holds the promise rows
-python3 app.py                       # http://localhost:8000
+```
+export MEKO_API_KEY=mko_tkn_...
+export MEKO_DATAPACK_ID=<the datapack that holds the promise rows>
+python3 app.py
 ```
 
-Seed data lives in `seed.py`. It writes four customers: a refund promised then withdrawn, a replacement still live, a refund already paid with a bank reference (a second refund would be a double payout), and a promise that was replaced by a bigger one.
+Python 3.11, standard library only. Meko is the only external service, reached at https://mcp.mekodata.ai/mcp. There is no database, no vector store and no framework, because Meko is already all three.
 
-## Stack
+Deployment notes and the key rotation step are in DEPLOY.md.
 
-Python standard library only, plus Meko's MCP endpoint (`https://mcp.mekodata.ai/mcp`). No database, no vector store, no framework: Meko is the memory layer.
+## What it does not do
+
+The replies come from a composer, not a language model. The work being shown off is the memory and the state resolution, and a composer keeps the demo reproducible and free to run. Swap in a model and the same resolved state can be handed to it.
+
+The four customers are invented. The Meko datapack they live in is real, and the button writes to it, so a judge who presses it is changing the same data the app reads.
