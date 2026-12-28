@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Promise Ledger - support memory that knows what changed</title>
+<style>
+  :root{--bg:#0f1216;--panel:#171c22;--panel2:#1e242c;--line:#2a323c;--ink:#e8edf3;--mute:#96a2b0;--accent:#5ad1a5;--bad:#ef6f6f}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{padding:22px 26px 10px;border-bottom:1px solid var(--line)}
+  h1{margin:0;font-size:19px;letter-spacing:.2px}
+  header p{margin:6px 0 0;color:var(--mute);font-size:13.5px;max-width:860px}
+  main{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:18px 26px 40px;max-width:1400px}
+  @media(max-width:980px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 16px 14px}
+  .card h2{margin:0 0 10px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);font-weight:600}
+  textarea{width:100%;min-height:92px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;resize:vertical}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+  .chip{background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer}
+  .chip:hover{border-color:#3d4a58}
+  .row{display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap}
+  button.primary{background:var(--accent);color:#08221a;border:0;border-radius:10px;padding:11px 16px;font-weight:650;cursor:pointer}
+  button.primary:disabled{opacity:.6;cursor:default}
+  button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 13px;cursor:pointer;font-size:13.5px}
+  .reply{font-size:16.5px;line-height:1.62;white-space:pre-wrap}
+  .naive{margin-top:12px;border-left:3px solid var(--bad);background:#1d1618;border-radius:8px;padding:11px 13px;color:#e8c9c9;font-size:14.5px}
+  .naive b{color:#ffb3b3;font-weight:600}
+  .rec{display:grid;grid-template-columns:72px 1fr auto;gap:10px;align-items:start;padding:9px 10px;border:1px solid var(--line);border-radius:9px;margin-bottom:8px;background:var(--panel2)}
+  .rec .when{color:var(--mute);font-size:12.5px;padding-top:2px}
+  .rec .txt{font-size:13.5px;color:#d7dee6}
+  .rec .txt small{display:block;color:var(--mute);margin-top:3px;font-size:12px}
+  .st{font-size:11px;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:999px;white-space:nowrap}
+  .st.active{background:#17352b;color:#8fe6c1}
+  .st.withdrawn{background:#3a1c1c;color:#ffa8a8}
+  .st.fulfilled{background:#1b2a3a;color:#9fc7ee}
+  .st.superseded{background:#33280f;color:#f0c583}
+  .stale{opacity:.62}
+  .stale .txt{text-decoration:line-through;text-decoration-color:#7a4a4a}
+  .meta{margin-top:12px;color:var(--mute);font-size:12.5px;display:flex;gap:14px;flex-wrap:wrap}
+  .verdict{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mute);margin-bottom:10px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+  .foot{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;color:var(--mute);font-size:12.5px}
+  .err{color:#ffb3b3;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Promise Ledger</h1>
+  <p>A support agent whose memory keeps the state of every promise, not just its text. It will not repeat a commitment that was withdrawn, paid, or replaced. Ask it something awkward and watch what it refuses to say.</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Customer message</h2>
+    <textarea id="msg">Hi, it's Ravi again. Any update on my refund for order 5512?</textarea>
+    <div class="chips">
+      <button class="chip" data-q="Hi, it's Ravi again. Any update on my refund for order 5512?">Ravi, refund 5512</button>
+      <button class="chip" data-q="Where is my replacement for order 5831?">Aisha, replacement 5831</button>
+      <button class="chip" data-q="Can I get my refund for order 5108 again? It never came.">Tom, refund 5108 again</button>
+      <button class="chip" data-q="What about the compensation for order 6001?">Priya, compensation 6001</button>
+    </div>
+    <div class="row">
+      <button class="primary" id="send">Send as the agent</button>
+      <button class="ghost" id="inject" title="Write a new memory row into Meko that contradicts the live promise, then ask again">Add a contradicting record, then re-ask</button>
+    </div>
+    <div class="foot">Memory lives in Meko. Every row is one event: a promise, or something that happened to it afterwards.</div>
+  </section>
+
+  <section class="card">
+    <h2>Agent reply</h2>
+    <div class="verdict"><span class="dot"></span><span id="verdictText">ready</span></div>
+    <div class="reply" id="reply">Send a message to see the agent answer.</div>
+    <div class="naive" id="naive" hidden></div>
+    <div class="meta" id="meta"></div>
+  </section>
+
+  <section class="card" style="grid-column:1/-1">
+    <h2>Why it said that - the memory it used, and the row it threw away</h2>
+    <div id="records"><span class="err">No search yet.</span></div>
+    <div class="meta" id="trace"></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => (s||"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let lastPromise = null;
+
+document.querySelectorAll(".chip").forEach(b => b.onclick = () => { $("#msg").value = b.dataset.q; });
+
+async function ask(){
+  const message = $("#msg").value.trim();
+  if(!message) return;
+  $("#send").disabled = true; $("#verdictText").textContent = "thinking";
+  try{
+    const r = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({message})});
+    const d = await r.json();
+    if(d.error){ $("#reply").textContent = "Memory call failed: " + d.error; $("#send").disabled=false; return; }
+    $("#reply").textContent = d.reply;
+    $("#verdictText").textContent = d.state === "withdrawn" ? "held the line: the promise is dead"
+      : d.state === "fulfilled" ? "checked the record: already paid"
+      : d.state === "superseded" ? "used the newer agreement"
+      : d.state === "active" ? "confirmed a live promise" : "nothing on file";
+    lastPromise = d.trace && d.trace.promise_id;
+    const n = $("#naive");
+    if(d.naive && d.naive !== d.reply){ n.hidden = false; n.innerHTML = "<b>What a plain retrieval agent would have said:</b><br>" + esc(d.naive); }
+    else n.hidden = true;
+    $("#meta").innerHTML = `<span>${d.latency_ms} ms</span><span>${d.calls.join(", ")}</span>` +
+      (d.token_savings && typeof d.token_savings === "object"
+         ? `<span>memory rows read: ${(d.hits||[]).length}</span>`
+         : (d.token_savings ? `<span>tokens saved: ${esc(String(d.token_savings))}</span>` : ""));
+    renderRecords(d);
+  }catch(e){ $("#reply").textContent = "Error: " + e; }
+  $("#send").disabled = false;
+}
+
+function renderRecords(d){
+  const chosen = (d.trace && d.trace.promise_id) || null;
+  const events = (d.trace && d.trace.events) || [];
+  const current = d.state;
+  const rows = events.map(e => {
+    const stale = (e.state || "").toLowerCase() !== current;
+    return `<div class="rec ${stale?'stale':''}">
+      <div class="when">${esc(e.at)}</div>
+      <div class="txt">${esc(e.text)}<small>${esc(e.id ? e.id.slice(0,8) : "")} &middot; ${esc(e.state)}</small></div>
+      <div><span class="st ${esc(e.state)}">${esc(e.state)}</span></div></div>`;
+  });
+  let html = rows.length ? rows.join("") : '<div class="err">No promise rows matched this message.</div>';
+  const rejected = events.filter(e => (e.state||"").toLowerCase() !== current);
+  if(rejected.length){
+    html += `<div class="foot" style="border-top:0;padding-top:2px">Rejected on purpose: the ${esc(rejected[0].at)} row, because a later record on the same promise changed its state.</div>`;
+  }
+  const others = (d.hits || []).filter(h => h.promise_id !== chosen);
+  if(others.length){
+    html += `<div class="foot">Also retrieved, not used for this answer: ` +
+      others.map(o => `${esc(o.promise_id)} (${esc(o.state)})`).join(", ") + `</div>`;
+  }
+  $("#records").innerHTML = html;
+  const chain = (d.trace && d.trace.chain) || [];
+  $("#trace").innerHTML = chain.length ? `<span>state chain: ${esc(chain.join("  ->  "))}</span>` : "";
+}
+
+$("#send").onclick = ask;
+const auto = new URLSearchParams(location.search).get("q");
+if(auto){ $("#msg").value = auto; ask(); }
+$("#inject").onclick = async () => {
+  const pid = lastPromise || "PR-2011";
+  $("#inject").disabled = true;
+  await fetch("/api/inject", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({promise_id: pid,
+      text: "Customer reported the replacement arrived damaged; the free replacement offer is withdrawn pending a damage claim"})});
+  $("#inject").disabled = false;
+  await ask();
+};
+</script>
+</body>
+</html>
