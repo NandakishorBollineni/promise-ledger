@@ -1,10 +1,14 @@
 # Promise Ledger
 
+[![A 73 second demo: the agent refuses to repeat a refund that was withdrawn](thumbnail.png)](https://promise-ledger-yop8.onrender.com/video)
+
+Click the still to watch the 73 second demo: https://promise-ledger-yop8.onrender.com/video
+
 A support agent whose memory remembers what happened to each promise it made, not just the sentence it said.
 
 Built for ContextCon: Remember Everything (HackerEarth with YugabyteDB), under the theme Never Solve It Twice.
 
-Live demo: https://promise-ledger-yop8.onrender.com
+Live demo (the app itself, no install): https://promise-ledger-yop8.onrender.com
 
 ## Why it exists
 
